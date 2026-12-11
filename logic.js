@@ -67,6 +67,13 @@
    *   headers: quantos cabeçalhos foram encontrados
    * }
    */
+  // Prefixo de mensagem copiada do WhatsApp: "[10:23, 10/12/2026] Fulano: " (iPhone)
+  // ou "10/12/2026 10:23 - Fulano: " (Android). Remove data, hora e o nome de quem enviou.
+  var WA_DATE = '\\d{1,2}[\\/.]\\d{1,2}[\\/.]\\d{2,4}';
+  var WA_TIME = '\\d{1,2}:\\d{2}(?::\\d{2})?(?:\\s?[AaPp]\\.?[Mm]\\.?)?';
+  var WA_PREFIX = new RegExp('^\\s*(?:\\[\\s*(?:' + WA_DATE + '[,\\s]+' + WA_TIME + '|' + WA_TIME + '[,\\s]+' + WA_DATE + ')\\s*\\]|' + WA_DATE + ',?\\s+' + WA_TIME + '\\s+[-–])\\s*');
+  var WA_SENDER = /^[^:]{1,60}:\s*/;
+
   function parseNames(text) {
     var names = [], cleaned = 0, headers = 0;
     var groups = { pool: [], A: [], B: [], C: [], D: [] };
@@ -74,6 +81,15 @@
     String(text == null ? '' : text).split(/\r?\n/).forEach(function (line) {
       var raw = line.trim();
       if (!raw) return;
+      var wa = raw.match(WA_PREFIX);
+      if (wa) {
+        raw = raw.slice(wa[0].length);
+        var snd = raw.match(WA_SENDER);
+        if (!snd) return;            // aviso do sistema ("Fulano entrou"), não é nome
+        raw = raw.slice(snd[0].length).trim();
+        cleaned++;
+        if (!raw) return;
+      }
       var h = headerOf(raw);
       if (h) { current = h; headers++; return; }
       var name = raw.replace(LEAD, '').replace(/^[-*•–—]\s+/, '').replace(/\s+/g, ' ').trim();
