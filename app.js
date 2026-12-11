@@ -201,6 +201,7 @@
     var total = state.pool.length + potes.reduce(function (a, p) { return a + p.people.length; }, 0);
     var toolbar = '<div class="toolbar">' +
       '<button type="button" class="btn primary" data-action="open-list">+ Inscrever nomes</button>' +
+      '<button type="button" class="btn ghost" data-action="clear-all"' + (total ? '' : ' disabled') + '>Limpar todos</button>' +
       '<p>' + (state.split
         ? 'Em cada pote, a <strong>ordem importa</strong>: a metade de cima é <strong>+</strong> (mais forte) e a de baixo é <strong>−</strong>.'
         : 'Sem cruzamento: cada time recebe 1 pessoa de cada pote, ao acaso. A ordem não importa.') + '</p>' +
@@ -255,10 +256,16 @@
       '<div class="result-head"><div><h2>Times sorteados</h2><p class="muted">' + summaryLabel() + '</p></div>' +
       '<div class="actions">' +
       '<button type="button" class="btn during-only" data-action="skip">Pular animação</button>' +
-      '<button type="button" class="btn primary after-only" data-action="copy">Copiar resultado</button>' +
-      '<button type="button" class="btn after-only" data-action="draw">Sortear de novo</button>' +
-      '<button type="button" class="btn after-only" data-action="go" data-step="2">Editar potes</button>' +
-      '</div></div><div class="board">' + board + '</div></section>';
+      '<button type="button" class="btn primary after-only" data-action="share-wa">Compartilhar no WhatsApp</button>' +
+      '<button type="button" class="btn after-only" data-action="save-image">Salvar imagem</button>' +
+      '<button type="button" class="btn after-only" data-action="export-csv">Exportar Excel (CSV)</button>' +
+      '<button type="button" class="btn after-only" data-action="copy">Copiar texto</button>' +
+      '</div></div><div class="board">' + board + '</div>' +
+      '<div class="actions flow after-only">' +
+      '<button type="button" class="btn" data-action="draw">Sortear de novo</button>' +
+      '<button type="button" class="btn ghost" data-action="go" data-step="2">Editar potes</button>' +
+      '</div></section>';
+
   }
 
   // ---------- render ----------
@@ -380,6 +387,17 @@
     mutate(function () { var t = arr[loc.i]; arr[loc.i] = arr[j]; arr[j] = t; });
   }
 
+  function clearAll() {
+    var n = state.pool.length + state.potes.reduce(function (a, p) { return a + p.people.length; }, 0);
+    if (!n) return;
+    if (!confirm('Remover todos os ' + n + ' nomes dos potes e da lista "Sem pote"?')) return;
+    state.pool = [];
+    state.potes.forEach(function (p) { p.people = []; });
+    draft = '';
+    openListOnRender = true;
+    mutate(function () {});
+  }
+
   function resultText() {
     var r = state.result, f = FORMATS[r.format];
     var lines = ['🏐 Sorteio · ' + f.label + ' (' + r.teams.length + (r.teams.length === 1 ? ' time)' : ' times)'), ''];
@@ -388,6 +406,105 @@
     });
     return lines.join('\n');
   }
+  function fileStamp() {
+    var d = new Date(), z = function (n) { return (n < 10 ? '0' : '') + n; };
+    return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate());
+  }
+  function downloadBlob(blob, name) {
+    var url = URL.createObjectURL(blob), a = document.createElement('a');
+    a.href = url; a.download = name; document.body.appendChild(a); a.click();
+    document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+  }
+
+  // CSV com ';' e BOM UTF-8: o Excel em português abre com colunas e acentos certos.
+  function exportCsv() {
+    var r = state.result; if (!r) return;
+    var q = function (v) { v = String(v); return /[;"\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+    var rows = [['Time', 'Jogador', 'Pote']];
+    r.teams.forEach(function (team, t) {
+      team.forEach(function (x) { rows.push(['Time ' + (t + 1), x.name, x.pote + x.half]); });
+    });
+    var csv = '\ufeff' + rows.map(function (row) { return row.map(q).join(';'); }).join('\r\n') + '\r\n';
+    downloadBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), 'sorteio-cvc-' + fileStamp() + '.csv');
+    toast('Planilha baixada.');
+  }
+
+  // Imagem do resultado, desenhada em canvas (sem biblioteca).
+  var POTE_COLOR = { A: ['#EA5E19', '#14213d'], B: ['#0596F9', '#14213d'], C: ['#1DAE45', '#14213d'], D: ['#243960', '#ffffff'] };
+  function rrect(c, x, y, w, h, r) {
+    c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r);
+    c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath();
+  }
+  function paintResult(canvas, logo) {
+    var r = state.result, n = r.teams.length, size = r.teams[0].length;
+    var W = 1080, pad = 48, gap = 24, cols = n <= 2 ? 1 : (n <= 8 ? 2 : 3);
+    var rows = Math.ceil(n / cols), cw = (W - pad * 2 - gap * (cols - 1)) / cols;
+    var head = 64, rowH = 50, ch = head + size * rowH + 18, top = 250, foot = 90;
+    var H = top + rows * ch + (rows - 1) * gap + foot;
+    canvas.width = W; canvas.height = H;
+    var c = canvas.getContext('2d');
+    var g = c.createLinearGradient(0, 0, W, H); g.addColorStop(0, '#243960'); g.addColorStop(1, '#14213D');
+    c.fillStyle = g; c.fillRect(0, 0, W, H);
+    c.fillStyle = '#EA5E19'; c.fillRect(0, 0, W, 10);
+    c.fillStyle = '#0596F9'; c.fillRect(W * .34, 0, W * .33, 10);
+    c.fillStyle = '#1DAE45'; c.fillRect(W * .67, 0, W * .33, 10);
+    var F = '"Montserrat", "Avenir Next", "Segoe UI", sans-serif';
+    var tx = pad;
+    if (logo) { c.drawImage(logo, pad, 44, 150, 150 * (logo.naturalHeight / logo.naturalWidth || .93)); tx = pad + 180; }
+    c.fillStyle = '#7fc4fb'; c.font = 'italic 900 24px ' + F; c.textBaseline = 'alphabetic';
+    c.fillText('CACHAÇA VÔLEI CLUBE', tx, 100);
+    c.fillStyle = '#fff'; c.font = 'italic 900 62px ' + F;
+    c.fillText('TIMES SORTEADOS', tx, 168);
+    c.fillStyle = 'rgba(255,255,255,.8)'; c.font = '700 24px ' + F;
+    c.fillText(summaryLabel(), tx, 208);
+    r.teams.forEach(function (team, t) {
+      var x = pad + (t % cols) * (cw + gap), y = top + Math.floor(t / cols) * (ch + gap);
+      c.fillStyle = '#fff'; rrect(c, x, y, cw, ch, 22); c.fill();
+      c.fillStyle = '#EA5E19'; c.save(); rrect(c, x, y, cw, ch, 22); c.clip(); c.fillRect(x, y, cw, 8); c.restore();
+      c.fillStyle = '#14213d'; c.font = 'italic 900 30px ' + F; c.fillText('TIME ' + (t + 1), x + 24, y + 48);
+      team.forEach(function (slot, i) {
+        var ry = y + head + i * rowH, col = POTE_COLOR[slot.pote] || POTE_COLOR.D;
+        c.fillStyle = col[0]; rrect(c, x + 20, ry + 4, 62, 38, 19); c.fill();
+        c.fillStyle = col[1]; c.font = '900 20px ' + F; c.textAlign = 'center';
+        c.fillText(slot.pote + slot.half, x + 51, ry + 30); c.textAlign = 'left';
+        c.fillStyle = '#14213d'; c.font = '700 26px ' + F;
+        var nm = slot.name, maxW = cw - 112;
+        while (nm.length > 1 && c.measureText(nm).width > maxW) nm = nm.slice(0, -1);
+        c.fillText(nm === slot.name ? nm : nm + '…', x + 98, ry + 33);
+      });
+    });
+    c.fillStyle = 'rgba(255,255,255,.7)'; c.font = '700 22px ' + F; c.textAlign = 'center';
+    c.fillText('jonatanzyl.com/cvc-sorteio', W / 2, H - 34); c.textAlign = 'left';
+  }
+  function canvasBlob(canvas) {
+    return new Promise(function (resolve, reject) {
+      try { canvas.toBlob(function (b) { b ? resolve(b) : reject(new Error('vazio')); }, 'image/png'); } catch (e) { reject(e); }
+    });
+  }
+  function saveImage() {
+    if (!state.result) return;
+    var logo = new Image();
+    var ready = (document.fonts && document.fonts.load ? Promise.all([
+      document.fonts.load('italic 900 30px Montserrat'), document.fonts.load('700 26px Montserrat')
+    ]).catch(function () {}) : Promise.resolve());
+    var logoReady = new Promise(function (res) { logo.onload = function () { res(logo); }; logo.onerror = function () { res(null); }; logo.src = 'cvc-asset/CVC-vector.svg'; });
+    Promise.all([ready, logoReady]).then(function (v) {
+      var canvas = document.createElement('canvas');
+      paintResult(canvas, v[1]);
+      // se o navegador "sujar" o canvas com a logo (ex.: abrir via file://), refaz sem ela
+      return canvasBlob(canvas).catch(function () { paintResult(canvas, null); return canvasBlob(canvas); });
+    }).then(function (blob) {
+      var name = 'sorteio-cvc-' + fileStamp() + '.png';
+      var file = window.File ? new File([blob], name, { type: 'image/png' }) : null;
+      var touch = window.matchMedia && matchMedia('(pointer: coarse)').matches;
+      if (touch && file && navigator.canShare && navigator.canShare({ files: [file] })) {
+        return navigator.share({ files: [file], title: 'Times sorteados' }).catch(function (e) { if (e && e.name !== 'AbortError') downloadBlob(blob, name); });
+      }
+      downloadBlob(blob, name); toast('Imagem salva.');
+    }).catch(function () { toast('Não foi possível gerar a imagem.'); });
+  }
+
   function copyText(text) {
     if (navigator.clipboard && window.isSecureContext) {
       return navigator.clipboard.writeText(text);
@@ -434,6 +551,12 @@
         if (loc) mutate(function () { loc.arr.splice(loc.i, 1); });
         break;
       }
+      case 'clear-all': clearAll(); break;
+      case 'share-wa':
+        window.open('https://wa.me/?text=' + encodeURIComponent(resultText()), '_blank', 'noopener');
+        break;
+      case 'export-csv': exportCsv(); break;
+      case 'save-image': saveImage(); break;
       case 'draw': doDraw(); break;
       case 'skip': skipReveal(); break;
       case 'copy':

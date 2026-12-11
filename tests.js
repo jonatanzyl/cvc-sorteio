@@ -175,4 +175,18 @@ test('shuffle devolve permutação e não altera o original', () => {
   assert.deepStrictEqual([...b].sort(), [1, 2, 3, 4, 5]);
 });
 
+test('parseNames remove prefixo de WhatsApp (iPhone e Android) e ignora avisos do sistema', () => {
+  const r = S.parseNames([
+    '[10:23, 10/12/2026] Jonatan: A', 'JB',
+    '10/12/2026 10:25 - Maria: 1. Gusta',
+    '[10/12/2026 10:26:01] Beto: Deco',
+    '10/12/2026 10:30 - Fulano entrou usando o link',
+    '[10:23, 10/12/2026] Fulano:', 'Ana'].join('\n'));
+  assert.deepStrictEqual(r.groups.A, ['JB', 'Gusta', 'Deco', 'Ana']);
+  assert.strictEqual(r.names.length, 4);
+});
+test('parseNames não confunde nome com horário no meio', () => {
+  assert.deepStrictEqual(S.parseNames('Ana 10:30\nBia').names, ['Ana 10:30', 'Bia']);
+});
+
 console.log(`\n${passed} testes passaram`);

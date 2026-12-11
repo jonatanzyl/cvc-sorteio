@@ -318,3 +318,7 @@ body.is-cover::before, body.is-cover::after { width: clamp(200px, 36vw, 520px); 
 .setting + .cta-hero { margin-top: 32px; }
 .segmented button:hover { background: rgba(36, 57, 96, .08); }
 .segmented button[aria-checked="true"] { background: var(--navy); color: #fff; }
+
+/* resultado: ações de compartilhar no topo, fluxo embaixo */
+.actions.flow { justify-content: center; margin-top: 28px; }
+.toolbar .btn.ghost[data-action="clear-all"] { color: #b3261e; }
